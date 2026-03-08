@@ -1,0 +1,477 @@
+import random
+import tkinter as tk
+
+sirka = 600
+vyska = 600
+velikost_objektu = 50
+rychlost = 1000
+
+
+class Hra:
+    
+    def __init__(self,most, zapis_score=None, databaze = None):                        #konstruktor
+        self.most = most                            #most slouzi k propojeni tridy hra a grafika 
+        self.objekt = None
+        self.stav_hry = False 
+        self.ulozene_objekty = []
+        self.zapis_score = zapis_score              # propojeni tridy 
+        self.databaze = databaze 
+        
+    def vytvor_objekt(self):
+        
+        velikost = random.choice([50,100,150,200])
+        velikost2 = random.choice([50,100])
+        
+        zarovnai_x1 = (sirka/2) - (velikost/2)             #pocatecni stav je nahore v levo takze objekt posuneme do stredu
+        zbytek = zarovnai_x1 % velikost_objektu            # najde zbytek  
+        x1 = zarovnai_x1 - zbytek                           #odecte zbytek aby zustal nasobeni 50 protoze hodnota padne obcas mimo mrizku(mimo50)
+        y1 = 0                                         
+        x2 = x1 + velikost               #souradnice prave hrany objektu
+        y2 = y1 + velikost2                     #souradnice spodni hrany objektu
+
+        self.objekt = self.most.create_rectangle(       #metoda pro vykresleni objektu 
+            x1,y1,x2,y2,
+            fill="cyan"
+            
+        )
+        
+    def zrychleni(self):
+  
+        
+        aktualni_souradnice = self.most.coords(self.objekt)
+        
+        # Vypočítáme cílovou pozici (Look-Ahead)
+        cilova_y2 = aktualni_souradnice[3] + velikost_objektu
+        cilove_souradnice = aktualni_souradnice[:]                      #vytvoreni kopie
+        cilove_souradnice[1] += velikost_objektu                        #posune kopie o velikost objektu 
+        cilove_souradnice[3] += velikost_objektu 
+        
+        
+        if cilova_y2 > vyska:                                               #kolizwe s podlahou
+            self.most.move(self.objekt, 0, vyska - aktualni_souradnice[3])
+            self.usad()
+            return
+
+        
+        if self.kontrola_usazeni(cilove_souradnice):                    #kolize s jinym blokem 
+            self.usad()
+            return
+        
+        
+        self.most.move(self.objekt, 0, velikost_objektu)        
+        
+    def pravastrana(self):                                              #metoda pro posun do prava 
+        souradnice = self.most.coords(self.objekt)
+        cilove_souradnice = souradnice[:]                               #vytvoremi kopii
+        cilove_souradnice[0] += velikost_objektu
+        cilove_souradnice[2] += velikost_objektu
+        
+        if cilove_souradnice[2] <= sirka:                      #pojistka proti vyjeti z herniho pole 
+            if not self.kontrola_strany(cilove_souradnice):
+                self.most.move(self.objekt,velikost_objektu,0) 
+            
+            
+        konecne_souradnice = self.most.coords(self.objekt)
+            
+    def levastrana(self):                                               #metoda pro posun do leva 
+        souradnice = self.most.coords(self.objekt)
+        cilove_souradnice = souradnice[:]#vytvoreni kopii
+        cilove_souradnice[2] -= velikost_objektu
+        cilove_souradnice[0] -= velikost_objektu
+        
+        if cilove_souradnice[0] >= 0:                      #pojistka proti vyjeti z herniho pole 
+            if not self.kontrola_strany(cilove_souradnice):
+                self.most.move(self.objekt,-velikost_objektu,0) 
+                
+    def rozdeleni(self):
+        aktualni_souradnice = self.most.coords(self.objekt)     #ziskani souradnic objektu
+        x1, y1, x2, y2, = aktualni_souradnice
+        
+        sirka_bloku = x2 -x1                                    #zjisteni rozmeru
+        vyska_bloku = y2 - y1
+        
+        self.most.delete(self.objekt)                       #samazani puvodniho objektu 
+        self.objekt = None
+        
+        
+        suma_sloupcu = int(sirka_bloku/ velikost_objektu)       #prevedeni pro lepsi pocitani 
+        suma_radku = int (vyska_bloku / velikost_objektu)
+        
+        for r in range(suma_radku):                             #pocita z kolik radku/sloupcu se objekt sklada
+            for c in range(suma_sloupcu):
+                bx1 = x1 + c * velikost_objektu                 #jde zleva a deli objekt
+                by1 = y1 + r * velikost_objektu                 #jde z hora dolu 
+                bx2 = bx1 + velikost_objektu                    #zjistuje kde nova bunka konci tim ze pricte 50
+                by2 = by1 + velikost_objektu                    #zjistuje kde nova bunka konci tim ze pricte 50
+                
+                self.most.create_rectangle(         #vytvoreni bloku
+                    bx1, by1, bx2, by2,
+                    fill="cyan",
+                    outline="white"
+                )
+                
+                self.ulozene_objekty.append([bx1,by1,bx2,by2]) 
+            
+    def usad(self):
+        
+        if hasattr(self, 'cyklus') and self.cyklus is not None:         #hasatr zjistuje zda funkce vubec obsahuje atributy a zda je spusteny cyklus 
+             self.most.after_cancel(self.cyklus)                        #rusi cyklus(pad)
+             self.cyklus = None                 #nastavime none(null)
+             
+        self.rozdeleni()
+             
+        
+        plne_radky = self.zapis_score.kontrola_radku()
+        
+        if plne_radky:
+            smazano = self.zapis_score.smazani_plnych_radku(plne_radky) 
+        
+       
+        self.start_hry()        
+     
+     
+    def kontrola_strany(self, cilove_souradnice):
+        
+        # 3. Zobrazíme zprávu o konci hry (volitelné)
+        x1_padajici = cilove_souradnice[0]                            #x1 leva hranice 
+        y1_padajici = cilove_souradnice[1]
+        x2_padajici = cilove_souradnice[2]
+        y2_padajici = cilove_souradnice[3]  
+        
+        for adresa_ulozeneho in self.ulozene_objekty:                   #prochazi a kontroluje seznam  ulozenych bloku 
+            y1_ulozeneho = adresa_ulozeneho[1]                          #horni kranice
+            x1_ulozeneho = adresa_ulozeneho[0]
+            x2_ulozeneho = adresa_ulozeneho[2]
+            y2_ulozeneho = adresa_ulozeneho[3]
+            
+            prekryti_x = (x1_padajici < x2_ulozeneho) and (x2_padajici > x1_ulozeneho)
+            
+            kolize_y = (y1_padajici < y2_ulozeneho) and (y2_padajici > y1_ulozeneho)
+            
+            if kolize_y and prekryti_x:              #pokud nastane kolize nebo prekryti
+                return True
+        
+        return False
+        
+               
+    def kontrola_usazeni(self, cilove_souradnice):
+      
+        
+
+        x1_padajici = cilove_souradnice[0]                            #x1 leva hranice 
+        y1_padajici = cilove_souradnice[1]
+        x2_padajici = cilove_souradnice[2]
+        y2_padajici = cilove_souradnice[3]                            #spodni hranice
+        
+        
+        for adresa_ulozeneho in self.ulozene_objekty:                   #prochazi a kontroluje seznam  ulozenych bloku 
+            y1_ulozeneho = adresa_ulozeneho[1]                          #horni kranice
+            x1_ulozeneho = adresa_ulozeneho[0]
+            x2_ulozeneho = adresa_ulozeneho[2]
+            y2_ulozeneho = adresa_ulozeneho[3]
+            
+            prekryti_x = (x1_padajici < x2_ulozeneho) and (x2_padajici > x1_ulozeneho)
+            
+            kolize_y = (y1_padajici < y2_ulozeneho) and (y2_padajici > y1_ulozeneho)
+            
+            if kolize_y and prekryti_x:              #pokud nastane kolize nebo prekryti
+            
+                zpet = y2_padajici - y1_ulozeneho
+                zpet2 =  x2_padajici - x1_padajici
+                self.most.move(self.objekt, 0, -zpet + 50)
+            
+                return True
+           
+
+            
+            
+        return False 
+            
+            
+            
+    
+    def pohyb_objektu(self):
+        
+        aktualni_souradnice = self.most.coords(self.objekt)
+        
+       
+        cilova_y2 = aktualni_souradnice[3] + velikost_objektu
+        cilove_souradnice = aktualni_souradnice[:] 
+        cilove_souradnice[1] += velikost_objektu 
+        cilove_souradnice[3] += velikost_objektu 
+        
+     
+        if cilova_y2 > vyska: 
+            self.most.move(self.objekt, 0, vyska - aktualni_souradnice[3])
+            self.usad()
+            return
+        
+      
+        if self.kontrola_usazeni(cilove_souradnice):                        #kontrola s jinym blokem
+            self.usad()
+            return 
+        
+      
+        self.most.move(self.objekt, 0, velikost_objektu)              
+        
+    
+        self.cyklus = self.most.after(rychlost, self.pohyb_objektu)     
+        
+    def start_hry(self):
+        
+     
+        self.cyklus = None 
+        self.stav_hry = True
+        self.vytvor_objekt()
+        
+        aktualni_souradnice = self.most.coords(self.objekt)
+        if aktualni_souradnice[1] == 0:                                 #kontrola zda blok je uplne na hore
+           
+            if self.kontrola_usazeni(aktualni_souradnice):              #kontrola zda se  bloky se uz prekryvaji 
+                self.konec_hry() 
+                return
+        
+        self.pohyb_objektu()
+        
+    def konec_hry(self):
+        
+        if self.cyklus is not None:         #zastaveni bloku 
+             self.most.after_cancel(self.cyklus)                        
+             self.cyklus = None
+             
+        self.stav_hry = False
+        
+        nejlepsi_hrac, max_skore_hodnota = self.databaze.max_skore()                #nacteni hodnot 
+    
+        
+        if self.databaze.jmeno:                                 #Kontrola, zda hráč zadal jméno
+            self.databaze.uloz_aktualni_hru(self.databaze.jmeno, self.zapis_score.score)
+        
+        self.most.delete("all")             #vymazani bloku 
+        
+        self.most.create_text(              #informace o koci hry 
+            sirka / 2, vyska / 2, 
+            text=f"KONEC HRY\n Vaše skóre:{self.zapis_score.score}\n Nejvyšší skóre: {max_skore_hodnota} ({ nejlepsi_hrac})" ,
+            fill="red", 
+            font=("Arial", 10, "bold")
+        )
+    
+    
+        
+class zapis_score:
+    
+    
+    def __init__(self, logika_hry):
+        self.hra = logika_hry
+        self.score = 0
+        self.pocitadlo = 0
+    
+    
+    def kontrola_radku(self):
+        obsazene_souradnice = {}                    #mnozina pro kontrolu obsazeni radku
+        pocet_sloupcu_max = int(sirka / velikost_objektu)
+        
+        for coords in self.hra.ulozene_objekty:
+            x1, y1, x2, y2 = coords
+            
+            aktualni_x = x1
+            aktualni_y = y1
+                
+            if aktualni_y not in obsazene_souradnice:           # vytvoreni mnoziny pro dany radek 
+                    obsazene_souradnice[aktualni_y] = set()
+                
+            obsazene_souradnice[aktualni_y].add(aktualni_x)
+                    
+        plne_radky_y = []
+    
+        for y, obsazene_x_souradnice in obsazene_souradnice.items():
+            
+            if len(obsazene_x_souradnice) == pocet_sloupcu_max:  #pokud obsazene radky delka se rovna max delce pripocitaji se plne radky 
+                plne_radky_y.append(y)
+                
+        return plne_radky_y
+                 
+    def smazani_plnych_radku(self, plne_radky):
+        plne_radky.sort(reverse = True)                 #razeni od shora dolu 
+        
+        nove_souradnice = []                        #mnozina novych soradnic 
+        
+        for item_id in self.hra.most.find_all():
+            souradnice_z_hry = self.hra.most.coords(item_id)  # ziskani prvku z hry a ne z mnpziny 
+            
+            if not souradnice_z_hry:
+                continue                            #pokud nejsou zadne preskocime 
+            
+            y1 = souradnice_z_hry[1] #Horni souradnice 
+            
+            if y1 in plne_radky:                        #pokud horni hrana je zaplnena vymazeme radek
+                self.pocitadlo += 1
+                self.hra.most.delete(item_id)
+                if self.pocitadlo % 12 == 0:
+                    self.score += 1
+                continue 
+            
+            posun = 0                   
+            for radek in plne_radky:                #pocita o kolik ma spadnout radek
+                if radek > y1:
+                    posun += 1
+                    
+            if posun > 0:                               #tato podminka posune radky dolu          
+                posum_px = posun * velikost_objektu
+                self.hra.most.move(item_id,0,posum_px)  
+            
+            nove_souradnice.append(self.hra.most.coords(item_id))
+        
+        self.hra.ulozene_objekty = nove_souradnice
+        
+        return len(plne_radky)    
+        
+        
+        
+             
+        
+class Databaze_hracu:
+    
+    
+    
+    def __init__(self, root_window, skore):            #Odkaz na hlavni okno 
+        self.root = root_window
+        self.jmeno = None
+        self.skore = skore
+        self.seznam_hracu = []
+    
+   
+    
+    def vstup(self): 
+        
+        
+        okno = tk.Toplevel(self.root)
+        okno.title("Registrace")
+        okno.geometry("300x120")
+        
+        okno.grab_set()
+        
+        popis = tk.Label(okno, text="Prosím zadejte své jméno")
+        popis.pack(pady = 10)                               #umisteni popisu 
+        
+        jmeno = tk.Entry(okno, width=35)
+        jmeno.pack(pady=5, padx=10)
+        jmeno.focus_set()                                   #umisteni kurzoru 
+  
+        def zavreni_okna():
+            jmeno_uzivatele = jmeno.get()
+            if jmeno_uzivatele:
+               self.jmeno = jmeno_uzivatele
+                
+            
+            okno.destroy()                                  #zavre okno
+            
+            okno.grab_release()                             #uvolneni okna
+        
+        tlacitko = tk.Button(okno, text="Potvrdit", command=zavreni_okna)
+        tlacitko.pack(pady=10)
+        
+        self.root.wait_window(okno)                         #zastavi hlavni okno 
+        
+    def ulozeni_do_souboru(self, soubor="hraci.txt"):
+        try:
+            with open(soubor, 'a', encoding='utf-8' ) as f:
+                for zaznam in self.seznam_hracu:
+                    jmeno, skore = zaznam                       #je potreba deklarovat ze zaznam se sklada ze dvou argumentu 
+                    
+                    f.write(f"{jmeno}: {skore}\n")
+                    
+        except Exception as e:
+            print("Nastala chyba při otevírání souboru{e}")
+            
+    def max_skore(self, soubor="hraci.txt"):                #metoda pro nalezeni nejlepsiho hrace
+        nejvyssi_skore = -1
+        nejlepsi_hrac = "Neznamy"
+        
+        try:
+            with open(soubor, 'r', encoding='utf-8') as f:
+                for radek in f:
+                    radek = radek.strip() #odstraneni bilych znaku 
+                    
+                    if not radek:
+                        continue        #preskoceni prazdnych radku 
+                        
+                    try:
+                        jmeno, skore_str = radek.split(': ')        #ocekavany format 
+                        
+                        aktualni_skore = int(skore_str)             #prevod stringu na int
+                        
+                        if aktualni_skore > nejvyssi_skore:         #kontrola zda aktualni skore je nejvyssi
+                            nejvyssi_skore = aktualni_skore
+                            nejlepsi_hrac = jmeno
+                    
+                    except ValueError:
+                        print("Varování: Přeskočen řádek s neplatným formátem.")
+                        continue
+                    
+        except FileNotFoundError:
+            print(f"Chyba soubor {soubor} nenalezen")
+            return None, -1
+        
+        except Exception as e:
+            print(f"Nastala chyba při otevírání souboru{e}")
+            return None, -1
+        
+        return nejlepsi_hrac, nejvyssi_skore
+    
+    
+    def uloz_aktualni_hru(self, jmeno_hrace, skore_hrace, soubor="hraci.txt"):
+        try:
+            with open(soubor, 'a', encoding='utf-8' ) as f:
+                f.write(f"{jmeno_hrace}: {skore_hrace}\n")
+                    
+        except Exception as e:
+            print(f"Nastala chyba při otevírání souboru {e}")
+class Grafika:
+    
+    def __init__(self):         #vytvoreni konstruktoru
+        
+    
+        self.okno = tk.Tk()
+        self.okno.title("Tetris")
+
+        self.canvas = tk.Canvas(self.okno, width=sirka, height=vyska, bg="#000000")             #inicializace herni plochy
+        self.canvas.pack()
+        
+        self.score = zapis_score(None)                  #inicializace score
+        self.Databaze = Databaze_hracu(self.okno, self.score)
+        self.logika_hry = Hra(self.canvas, self.score, self.Databaze)
+        self.score.hra = self.logika_hry                #vlozeni odkazu na tridu hru 
+
+        self.mnozina_tlacitek = tk.Frame(self.okno)        #pocita o kolik ma spadnout radek
+                                         
+        self.mnozina_tlacitek.pack(anchor="center", pady=20) 
+
+        #vytvoreni tlacitek
+        self.smer_do_leva = tk.Button(self.mnozina_tlacitek, text ="<-", width=10,height=10,bg="#790C0C",fg="white", command=self.logika_hry.levastrana)
+        self.smer_do_leva.pack(side="left",padx=40)
+
+        self.tlacitko_start = tk.Button(self.mnozina_tlacitek, text ="Start", width=10,height=10,bg="#790C0C",fg="white")
+        self.tlacitko_start.pack(side="left",padx=40)
+
+        self.smer_do_prava = tk.Button( self.mnozina_tlacitek, text ="->", width=10,height=10,bg="#790C0C",fg="white", command=self.logika_hry.pravastrana )
+        self.smer_do_prava.pack(side="left",padx=40)
+    
+        self.tlacitko_start.config(command=self.zmena_tlacitka)
+    
+        self.okno.mainloop()
+   
+    def zmena_tlacitka(self):
+        aktualni_text = self.tlacitko_start["text"]
+    
+        if aktualni_text == "Start":
+            self.tlacitko_start.config(text="↓")
+            self.Databaze.vstup()
+            self.logika_hry.start_hry()         
+
+        self.tlacitko_start.config(command=self.logika_hry.zrychleni)           #kvuli konfliktu command musi se zde spoustet 
+
+
+
+if __name__ == "__main__":                  #vytvoremi instaci 
+    app = Grafika()
